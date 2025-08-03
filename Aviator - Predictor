@@ -1,0 +1,95 @@
+import streamlit as st
+import pandas as pd
+import os
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import accuracy_score
+
+# Persistent data file
+DATA_FILE = "aviator_data.csv"
+
+# Load or create data file
+if os.path.exists(DATA_FILE):
+    df = pd.read_csv(DATA_FILE)
+else:
+    df = pd.DataFrame(columns=["multiplier", "prediction", "result"])
+
+# --- Page Setup ---
+st.set_page_config(page_title="🎰 Aviator Predictor", page_icon="✈️", layout="wide")
+st.markdown("<h1 style='color:orange;text-align:center;'>🎰 Aviator Predictor - AI Learning</h1>", unsafe_allow_html=True)
+st.markdown("<p style='text-align:center;color:gray;'>Enter your multipliers daily and let AI learn your game patterns.</p>", unsafe_allow_html=True)
+
+# Sidebar for Navigation
+page = st.sidebar.radio("📂 Sections", ["Enter Data", "Predictions", "App Update"])
+
+# --- Data Entry Page ---
+if page == "Enter Data":
+    st.subheader("✏️ Enter Last Round Multiplier")
+    new_value = st.text_input("Enter last round multiplier (e.g. 1.23)")
+
+    if st.button("Submit Multiplier"):
+        try:
+            val = float(new_value)
+            df = pd.concat([df, pd.DataFrame([[val, None, None]], 
+                                             columns=["multiplier", "prediction", "result"])], 
+                           ignore_index=True)
+            df.to_csv(DATA_FILE, index=False)
+            st.success(f"✅ Added round multiplier: {val}")
+        except:
+            st.error("❌ Please enter a valid number")
+
+    st.markdown("### 📊 Recent Rounds")
+    st.dataframe(df.tail(20))
+
+# --- Prediction Page ---
+elif page == "Predictions":
+    if len(df) >= 30:
+        # Feature engineering
+        df['ma_3'] = df['multiplier'].rolling(3).mean().fillna(0)
+        df['ma_5'] = df['multiplier'].rolling(5).mean().fillna(0)
+        df['std_5'] = df['multiplier'].rolling(5).std().fillna(0)
+        df['prev'] = df['multiplier'].shift(1).fillna(0)
+
+        # Labels for AI
+        def label(x):
+            if x < 1.5: return 0
+            elif x < 2: return 1
+            else: return 2
+        df['label'] = df['multiplier'].apply(label)
+
+        features = ['ma_3', 'ma_5', 'std_5', 'prev']
+        X = df[features]
+        y = df['label']
+
+        # Train model
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, shuffle=False)
+        model = RandomForestClassifier(n_estimators=100)
+        model.fit(X_train, y_train)
+
+        y_pred = model.predict(X_test)
+        acc = accuracy_score(y_test, y_pred)
+
+        st.markdown(f"<h3 style='color:green;'>✅ Model Accuracy: {acc:.2%}</h3>", unsafe_allow_html=True)
+
+        # Predict next round
+        last_row = X.iloc[-1].values.reshape(1, -1)
+        pred = model.predict(last_row)[0]
+        mapping = {0: "🟥 LOW (<1.5x)", 1: "🟨 MEDIUM (1.5-2x)", 2: "🟩 HIGH (>2x)"}
+        st.markdown(f"<h2 style='text-align:center;'>{mapping[pred]}</h2>", unsafe_allow_html=True)
+
+        # Rule-based warning
+        last3 = df['multiplier'].tail(3).values
+        if all(x < 2 for x in last3):
+            last25_high = (df['multiplier'].tail(25) >= 2).sum()
+            st.warning(f"⚡ 3 consecutive <2x detected! High outcomes in last 25 rounds: {last25_high}/25")
+    else:
+        st.info("Enter at least 30 multipliers to start predictions.")
+
+# --- Update Page ---
+elif page == "App Update":
+    st.markdown("<h2 style='color:blue;'>🔄 Request an Update from ChatGPT</h2>", unsafe_allow_html=True)
+    st.write("If you want to change something in this app:")
+    st.write("1. Copy this note into ChatGPT: **'Update my Aviator app'**")
+    st.write("2. ChatGPT will generate updated code.")
+    st.write("3. Paste the new code here or replace the file on GitHub.")
+    st.success("✅ After saving changes, Streamlit auto-updates your app!")
